@@ -1,0 +1,454 @@
+
+html
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AMR-Globe V2 | Global Epidemiological, IPC &amp; Molecular Surveillance Portal</title>
+  <meta name="description" content="Two-stage 3D Spatial Epidemiology, Infection Prevention & Control (IPC), and Literature Surveillance platform." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://unpkg.com/maplibre-gl@5.15.0/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@5.15.0/dist/maplibre-gl.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --header-h: 118px;
+      --glass-bg: rgba(10, 15, 29, 0.86);
+      --glass-border: rgba(56, 189, 248, 0.19);
+      --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.58);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #03050A; color: #F8FAFC;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .space-backdrop { background: radial-gradient(circle at center, #0B132B 0%, #060913 70%, #03050A 100%); }
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+    }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.35); border-radius: 999px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.28); border-radius: 999px; }
+    .custom-scroll::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.52); }
+    .custom-scroll { scrollbar-width: thin; scrollbar-color: rgba(56, 189, 248, 0.3) rgba(15, 23, 42, 0.35); }
+    .no-scrollbar::-webkit-scrollbar { height: 3px; }
+    .no-scrollbar::-webkit-scrollbar-track { background: transparent; }
+    .no-scrollbar::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 999px; }
+    .maplibregl-canvas { outline: none; }
+    .maplibregl-ctrl-attrib {
+      background: rgba(6, 9, 19, 0.72) !important; color: #64748B !important;
+      backdrop-filter: blur(8px); border: 1px solid rgba(56, 189, 248, 0.12);
+      border-radius: 8px 0 0 0; font-size: 10px !important; padding: 2px 6px !important;
+    }
+    .maplibregl-ctrl-attrib a { color: #94A3B8 !important; }
+    .maplibregl-ctrl-attrib-button { background-color: rgba(56, 189, 248, 0.15) !important; filter: invert(0.9); }
+    @keyframes livePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }
+    .live-dot { animation: livePulse 2s ease-in-out infinite; }
+    .drawer-top { top: calc(var(--header-h) + 18px); max-height: calc(100vh - var(--header-h) - 32px); }
+    #globe-tooltip { transition: opacity 0.12s ease; pointer-events: none; }
+  </style>
+</head>
+<body>
+
+  <!-- SHARED DEEP SPACE BACKDROP & TWINKLING STARFIELD -->
+  <div class="fixed inset-0 z-0 space-backdrop" aria-hidden="true"></div>
+  <canvas id="starfield" class="fixed inset-0 z-[1] pointer-events-none" aria-hidden="true"></canvas>
+
+  <!-- ==================== INTERFACE 1: ACADEMIC GATEWAY PORTAL ==================== -->
+  <main id="portal-view" class="fixed inset-0 z-20 overflow-y-auto custom-scroll p-4 sm:p-6 lg:p-8">
+    <div class="max-w-7xl mx-auto space-y-6">
+
+      <!-- Academic Header with University & College Crest Slots -->
+      <header class="glass-panel rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <!-- University of Tripoli Logo (falls back cleanly to SVG crest if uot-logo.png not provided) -->
+          <div class="w-12 h-12 rounded-xl bg-sky-500/10 border border-sky-400/30 flex items-center justify-center overflow-hidden shrink-0">
+            <img src="uot-logo.png" alt="University of Tripoli" class="w-10 h-10 object-contain"
+              onerror="this.style.display='none';this.nextElementSibling.classList.remove('hidden');" />
+            <svg class="hidden w-7 h-7 text-[#38BDF8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="M12 2L3 7v6c0 5.5 3.8 10 9 11 5.2-1 9-5.5 9-11V7l-9-5z"/><path d="M8 11h8M12 7v9"/>
+            </svg>
+          </div>
+          <!-- Faculty of Medical Technology Logo (falls back cleanly to SVG icon if fmt-logo.png not provided) -->
+          <div class="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-400/30 flex items-center justify-center overflow-hidden shrink-0">
+            <img src="fmt-logo.png" alt="Faculty of Medical Technology" class="w-10 h-10 object-contain"
+              onerror="this.style.display='none';this.nextElementSibling.classList.remove('hidden');" />
+            <svg class="hidden w-7 h-7 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+              <circle cx="12" cy="12" r="9"/><path d="M9 12h6M12 9v6"/>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-400/15 text-[#38BDF8] border border-sky-400/35 uppercase">University of Tripoli</span>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">Faculty of Medical Technology</span>
+            </div>
+            <h1 class="text-lg sm:text-xl font-bold text-[#F8FAFC] mt-1 leading-tight">AMR-Globe V2 • Epidemiological &amp; IPC Surveillance Portal</h1>
+            <p class="text-xs text-[#94A3B8]">Department of Public Health • MSc in Infection Prevention &amp; Control (IPC) — <strong class="text-slate-200">Mohammed Adel Mohammed Rayan</strong></p>
+          </div>
+        </div>
+
+        <button id="portal-enter-globe-btn" type="button"
+          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-[#38BDF8] hover:bg-sky-300 text-slate-950 transition shadow-[0_0_24px_rgba(56,189,248,0.35)] flex items-center gap-2 shrink-0">
+          <span>Enter 3D Surveillance Globe</span>
+          <span>→</span>
+        </button>
+      </header>
+
+      <!-- Main Two-Column Portal Body -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+        <!-- Left 7 Cols: Rapid Microbe Search + 4 Category Cards -->
+        <div class="lg:col-span-7 space-y-5">
+          <section class="glass-panel rounded-2xl p-5 space-y-4">
+            <div>
+              <span class="font-mono text-[10px] uppercase tracking-wider text-[#38BDF8]">Stage 1 • Rapid Pathogen Intelligence &amp; Triage</span>
+              <h2 class="text-lg font-bold text-[#F8FAFC] mt-0.5">Search Any Pathogen (Bacteria, Virus, Fungus, or Parasite)</h2>
+              <p class="text-xs text-[#94A3B8] mt-1">
+                Enter a pathogen name (e.g., <em>Acinetobacter, Ebola, SARS-CoV-2, Candida auris, Malaria, Leishmania</em>) to inspect its classification, risk tier, spread rate, endemic countries, and jump directly to the 3D Globe.
+              </p>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2">
+              <div class="relative flex-1">
+                <svg class="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
+                </svg>
+                <input id="portal-search-input" type="text" autocomplete="off"
+                  placeholder="Type pathogen, gene, or disease (e.g. Ebola, Corona, MRSA, ST147)..."
+                  class="w-full pl-10 pr-9 py-2.5 rounded-xl text-xs sm:text-sm bg-slate-950/80 text-[#F8FAFC] placeholder-[#64748B] border border-sky-400/30 focus:border-[#38BDF8] focus:outline-none focus:ring-1 focus:ring-sky-400/40" />
+                <button id="portal-search-clear" type="button" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#F8FAFC] text-xs">✕</button>
+              </div>
+              <button id="portal-live-lookup-btn" type="button"
+                class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-sky-500/20 hover:bg-sky-500/30 text-[#38BDF8] border border-sky-400/45 transition shrink-0">
+                Inspect / Live Lookup
+              </button>
+            </div>
+
+            <!-- Instant Search Result Card -->
+            <div id="portal-search-preview" class="hidden"></div>
+          </section>
+
+          <!-- 4 Microbe Class Launch Cards -->
+          <section class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <button type="button" data-class-launch="BACTERIA" class="portal-class-card glass-panel rounded-2xl p-4 text-left hover:border-rose-400/50 transition group space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-400/35">WHO BPPL 2024 / 2017 / ESKAPE</span>
+                <span class="text-[#38BDF8] text-xs group-hover:translate-x-1 transition">→</span>
+              </div>
+              <h3 class="text-base font-bold text-[#F8FAFC]">Bacteria (AMR &amp; IPC)</h3>
+              <p class="text-[11px] text-[#94A3B8]">CRAB, CRE, ESBL-E, RR-TB, MRSA, VRE, CRPA, Typhoid, Shigella, GAS, GBS &amp; <em>C. difficile</em>.</p>
+            </button>
+
+            <button type="button" data-class-launch="FUNGI" class="portal-class-card glass-panel rounded-2xl p-4 text-left hover:border-amber-400/50 transition group space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-400/35">WHO FPPL 2022 Critical</span>
+                <span class="text-[#38BDF8] text-xs group-hover:translate-x-1 transition">→</span>
+              </div>
+              <h3 class="text-base font-bold text-[#F8FAFC]">Fungi (Invasive &amp; Resistant)</h3>
+              <p class="text-[11px] text-[#94A3B8]"><em>Candida auris</em> (Clades I–V), azole-resistant <em>Aspergillus fumigatus</em>, <em>Cryptococcus</em> &amp; <em>C. albicans</em>.</p>
+            </button>
+
+            <button type="button" data-class-launch="VIRUSES" class="portal-class-card glass-panel rounded-2xl p-4 text-left hover:border-sky-400/50 transition group space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-sky-500/15 text-[#38BDF8] border border-sky-400/35">Epidemic &amp; BSL-3/4 IPC</span>
+                <span class="text-[#38BDF8] text-xs group-hover:translate-x-1 transition">→</span>
+              </div>
+              <h3 class="text-base font-bold text-[#F8FAFC]">Viruses (High-Consequence)</h3>
+              <p class="text-[11px] text-[#94A3B8]">Ebola, SARS-CoV-2, MERS-CoV, Influenza (H1N1/H5N1), RSV, HBV/HCV &amp; Mpox.</p>
+            </button>
+
+            <button type="button" data-class-launch="PARASITES" class="portal-class-card glass-panel rounded-2xl p-4 text-left hover:border-emerald-400/50 transition group space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/35">Endemic &amp; Regional NTDs</span>
+                <span class="text-[#38BDF8] text-xs group-hover:translate-x-1 transition">→</span>
+              </div>
+              <h3 class="text-base font-bold text-[#F8FAFC]">Parasites (AMR &amp; Vector)</h3>
+              <p class="text-[11px] text-[#94A3B8]"><em>Plasmodium falciparum</em> (Pfkelch13), <em>Leishmania spp.</em> (Libya/MENA endemic), <em>Toxoplasma</em> &amp; <em>Schistosoma</em>.</p>
+            </button>
+          </section>
+        </div>
+
+        <!-- Right 5 Cols: Hybrid Smart AI Epidemiology & IPC Assistant -->
+        <section class="lg:col-span-5 glass-panel rounded-2xl flex flex-col overflow-hidden h-[540px]">
+          <div class="p-3.5 border-b border-sky-400/15 bg-slate-950/40 flex items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>
+                <h2 class="text-sm font-bold text-[#F8FAFC]">Epidemiology &amp; IPC AI Assistant</h2>
+              </div>
+              <div class="mt-0.5 flex items-center gap-2">
+                <span id="ai-mode-badge" class="font-mono text-[9px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/30">Hybrid Engine (Free)</span>
+                <span class="text-[10px] text-[#94A3B8]">English &amp; Arabic supported</span>
+              </div>
+            </div>
+            <button id="ai-settings-btn" type="button" title="Optional: Connect Live Gemini Session Key"
+              class="px-2 py-1 rounded-lg bg-slate-900/75 hover:bg-sky-500/15 text-[#94A3B8] hover:text-[#F8FAFC] border border-slate-700 text-[10px] font-mono transition">
+              ⚙ AI Key
+            </button>
+          </div>
+
+          <div id="ai-chat-messages" class="flex-1 overflow-y-auto custom-scroll p-3.5 space-y-3">
+            <div class="flex justify-start">
+              <div class="max-w-[92%] rounded-2xl rounded-tl-sm px-3 py-2.5 text-xs bg-slate-900/90 text-slate-200 border border-slate-700/80 leading-relaxed">
+                Welcome! Ask me about <strong>IPC isolation &amp; prevention</strong>, <strong>pathogen risk/spread</strong> (e.g., <em>Ebola, COVID-19, CRAB, MRSA, Candida auris, Leishmania</em>), <strong>resistance genes</strong>, or <strong>how to use AMR-Globe</strong>.
+              </div>
+            </div>
+          </div>
+
+          <!-- Starter Prompts -->
+          <div class="px-3.5 py-2 border-t border-slate-800/80 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button type="button" data-prompt="IPC precautions for Ebola?" class="ai-starter-chip px-2 py-1 rounded-lg bg-slate-900 hover:bg-sky-500/20 text-[10px] text-sky-300 border border-sky-400/25 whitespace-nowrap shrink-0">IPC for Ebola?</button>
+            <button type="button" data-prompt="Risk and spread of Klebsiella ST147?" class="ai-starter-chip px-2 py-1 rounded-lg bg-slate-900 hover:bg-sky-500/20 text-[10px] text-sky-300 border border-sky-400/25 whitespace-nowrap shrink-0">Klebsiella ST147?</button>
+            <button type="button" data-prompt="Compare WHO 2024 vs 2017 vs ESKAPE 2008" class="ai-starter-chip px-2 py-1 rounded-lg bg-slate-900 hover:bg-sky-500/20 text-[10px] text-sky-300 border border-sky-400/25 whitespace-nowrap shrink-0">2024 vs 2017 vs 2008</button>
+            <button type="button" data-prompt="طرق الوقاية من السل المقاوم والـ MRSA" class="ai-starter-chip px-2 py-1 rounded-lg bg-slate-900 hover:bg-sky-500/20 text-[10px] text-sky-300 border border-sky-400/25 whitespace-nowrap shrink-0">وقاية TB و MRSA</button>
+          </div>
+
+          <div class="p-3 border-t border-sky-400/15 bg-slate-950/50 flex items-center gap-2">
+            <input id="ai-chat-input" type="text" placeholder="Ask a question in English or Arabic..."
+              class="flex-1 px-3 py-2 rounded-xl text-xs bg-slate-900/90 text-[#F8FAFC] placeholder-[#64748B] border border-sky-400/25 focus:border-[#38BDF8] focus:outline-none" />
+            <button id="ai-chat-send" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#38BDF8] hover:bg-sky-300 text-slate-950 transition shrink-0">
+              Ask
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== INTERFACE 2: 3D SURVEILLANCE GLOBE WORKSPACE ==================== -->
+  <div id="globe-view" class="hidden fixed inset-0 z-10">
+    <div id="map" class="fixed inset-0 z-[2] w-full h-full"></div>
+
+    <div id="globe-tooltip" class="fixed z-40 opacity-0 hidden px-3 py-1.5 rounded-lg glass-panel text-xs font-medium text-[#F8FAFC] flex items-center gap-2 border border-sky-400/35">
+      <span id="tooltip-name" class="whitespace-nowrap"></span>
+      <span id="tooltip-iso" class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-sky-400/15 text-sky-300 border border-sky-400/30"></span>
+    </div>
+
+    <!-- TOP NAVIGATION (AMR-Globe icon kept unchanged) -->
+    <header id="top-header" class="fixed top-3 left-3 right-3 z-30 glass-panel rounded-2xl p-3 flex flex-col gap-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button id="back-to-portal-btn" type="button" title="Return to Gateway Portal"
+            class="px-2.5 py-1.5 rounded-xl text-[11px] font-mono font-medium bg-slate-900/80 hover:bg-sky-500/20 text-sky-300 border border-sky-400/30 transition shrink-0">
+            ← Portal
+          </button>
+
+          <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(56,189,248,0.2)]">
+            <svg class="w-5 h-5 text-[#38BDF8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <circle cx="12" cy="11" r="3" />
+              <path d="M12 6.5V8M12 14v1.5M7.5 11H9M15 11h1.5" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-sm sm:text-base font-bold tracking-tight text-[#F8FAFC] leading-none">AMR-Globe</h1>
+              <!-- Historical Framework Switcher (2024 / 2017 / ESKAPE 2008) -->
+              <select id="framework-select" aria-label="Historical Priority Classification"
+                class="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-400/15 text-[#38BDF8] border border-sky-400/35 focus:outline-none cursor-pointer">
+                <option value="WHO_2024" class="bg-slate-900 text-[#F8FAFC]">WHO BPPL 2024</option>
+                <option value="WHO_2017" class="bg-slate-900 text-[#F8FAFC]">WHO BPPL 2017</option>
+                <option value="ESKAPE_2008" class="bg-slate-900 text-[#F8FAFC]">ESKAPE (2008)</option>
+              </select>
+            </div>
+            <p class="text-[11px] text-[#94A3B8] truncate mt-0.5">Spatial Epidemiology, IPC Protocols &amp; Multi-Country Research</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 w-full sm:w-auto justify-end flex-wrap">
+          <button id="country-mode-toggle" type="button" title="Toggle Single vs Multi-Country Comparison (up to 4)"
+            class="px-2.5 py-1.5 rounded-xl text-[10px] font-mono font-medium bg-slate-900/75 text-[#94A3B8] hover:text-[#F8FAFC] border border-sky-400/20 transition shrink-0">
+            Single Country
+          </button>
+
+          <div class="relative flex-1 sm:flex-initial sm:w-56">
+            <svg class="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
+            </svg>
+            <input id="country-search-input" type="text" autocomplete="off" placeholder="Country prefix (Lib, Egy)..." aria-label="Search country"
+              class="w-full pl-8 pr-8 py-1.5 rounded-xl text-xs bg-slate-900/75 text-[#F8FAFC] placeholder-[#64748B] border border-sky-400/20 focus:border-[#38BDF8] focus:outline-none" />
+            <button id="country-search-clear" type="button" title="Clear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#F8FAFC] text-xs">✕</button>
+            <div id="country-search-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 rounded-xl glass-panel border border-sky-400/35 max-h-60 overflow-y-auto custom-scroll z-50 py-1 shadow-2xl"></div>
+          </div>
+
+          <button id="about-btn" type="button"
+            class="px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#94A3B8] hover:text-[#F8FAFC] bg-slate-900/70 hover:bg-sky-500/15 border border-sky-400/20 transition flex items-center gap-1.5 shrink-0">
+            <span class="w-4 h-4 rounded-full border border-current flex items-center justify-center text-[10px] font-mono leading-none">i</span>
+            <span class="hidden md:inline">About &amp; Methodology</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="h-px bg-gradient-to-r from-transparent via-sky-400/20 to-transparent"></div>
+
+      <!-- Row 2: Pathogen Class Tabs + Tiered Dropdowns (Supports Multi-Pathogen Selection) -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div id="class-tabs" class="flex items-center gap-1 shrink-0"></div>
+        <div class="hidden sm:block w-px h-5 bg-slate-700/70 shrink-0"></div>
+        <div id="tier-dropdowns" class="flex flex-wrap items-center gap-1.5 flex-1 min-w-0"></div>
+      </div>
+    </header>
+
+    <!-- LEFT DRAWER -->
+    <aside id="left-drawer-wrapper" class="fixed left-3 drawer-top z-20 flex flex-col items-start pointer-events-none">
+      <button id="left-drawer-toggle" type="button"
+        class="pointer-events-auto mb-1.5 px-2.5 py-1 rounded-lg glass-panel text-[11px] font-medium text-[#94A3B8] hover:text-[#F8FAFC] transition flex items-center gap-1.5">
+        <svg id="left-toggle-chevron" class="w-3.5 h-3.5 text-[#38BDF8] transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="m15 18-6-6 6-6"></path>
+        </svg>
+        <span id="left-toggle-label">Hide Epi &amp; IPC Profile</span>
+      </button>
+
+      <div id="left-drawer" class="pointer-events-auto w-[410px] max-w-[92vw] overflow-y-auto custom-scroll glass-panel rounded-2xl p-4 transition-all duration-300 ease-out origin-top-left space-y-3"
+        style="max-height: calc(100vh - var(--header-h) - 66px);">
+        <div class="relative">
+          <div class="text-[9px] font-mono uppercase tracking-wider text-[#38BDF8] mb-1">Molecular Search (Gene, Marker, or ST / Clade)</div>
+          <div class="relative">
+            <svg class="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
+            </svg>
+            <input id="mol-search-input" type="text" autocomplete="off" placeholder="Search marker (blaNDM, ERG11) or ST (ST147)..."
+              class="w-full pl-8 pr-7 py-1.5 rounded-xl text-[11px] font-mono bg-slate-950/75 text-[#F8FAFC] placeholder-[#64748B] border border-sky-400/25 focus:border-[#38BDF8] focus:outline-none" />
+            <button id="mol-search-clear" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#F8FAFC] text-xs">✕</button>
+          </div>
+          <div id="mol-search-results" class="hidden mt-1.5 rounded-xl bg-slate-950/95 border border-sky-400/35 max-h-56 overflow-y-auto custom-scroll p-1.5 space-y-1 shadow-2xl"></div>
+        </div>
+        <div id="left-drawer-content"></div>
+      </div>
+    </aside>
+
+    <!-- RIGHT DRAWER -->
+    <aside id="right-drawer"
+      class="fixed right-3 drawer-top z-[25] w-[455px] max-w-[94vw] flex flex-col glass-panel rounded-2xl overflow-hidden transition-transform duration-300 ease-out translate-x-[120%]">
+      <div class="p-3.5 pb-2.5 border-b border-sky-400/15 bg-slate-950/40 shrink-0 space-y-2">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <h2 id="rd-country-name" class="text-base font-bold text-[#F8FAFC] truncate">Select a Country</h2>
+            <div class="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#94A3B8]">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot shrink-0"></span>
+              <span class="truncate">Europe PMC • <em id="rd-pathogen-name" class="text-[#F8FAFC] not-italic font-medium"></em></span>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="rd-export-xlsx" type="button" disabled
+              class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-400/40 text-[10px] font-mono font-medium transition disabled:opacity-40 disabled:cursor-not-allowed">
+              Export Excel (.xlsx) ↓
+            </button>
+            <button id="rd-close-btn" type="button"
+              class="w-7 h-7 rounded-lg bg-slate-900/70 hover:bg-rose-500/20 text-[#94A3B8] hover:text-rose-300 border border-slate-700/70 flex items-center justify-center text-xs">✕</button>
+          </div>
+        </div>
+
+        <!-- Color-Coded Selected Country Chips -->
+        <div id="rd-country-chips" class="flex flex-wrap items-center gap-1.5"></div>
+
+        <!-- Timeframe + Max Per Country Input + Hit Count -->
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-lg bg-slate-950/80 p-0.5 border border-slate-700/70 text-[10px] font-mono">
+            <button type="button" data-timeframe="2Y" class="tf-btn px-2 py-1 rounded-md transition">2Y</button>
+            <button type="button" data-timeframe="5Y" class="tf-btn px-2 py-1 rounded-md transition">5Y</button>
+            <button type="button" data-timeframe="10Y" class="tf-btn px-2 py-1 rounded-md transition">10Y</button>
+          </div>
+          <label class="inline-flex items-center gap-1 text-[10px] font-mono text-[#94A3B8] bg-slate-950/75 px-2 py-0.5 rounded-lg border border-slate-700/70" title="Max papers to fetch per country (10–1000)">
+            <span>Max/Country:</span>
+            <input id="rd-max-results" type="number" min="10" max="1000" step="10" value="50"
+              class="w-12 bg-transparent text-[#38BDF8] font-semibold focus:outline-none text-right" />
+          </label>
+          <span id="rd-hit-badge" class="ml-auto font-mono text-[10px] px-2 py-1 rounded-md bg-slate-800/80 text-[#94A3B8] border border-slate-700/70 whitespace-nowrap">Ready</span>
+        </div>
+
+        <div id="rd-study-filters" class="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5"></div>
+        <div id="rd-timeline-box" class="hidden rounded-xl bg-slate-950/60 border border-slate-800/90 p-2"></div>
+      </div>
+
+      <div id="rd-results" class="flex-1 overflow-y-auto custom-scroll p-3.5 space-y-3"></div>
+    </aside>
+
+    <!-- BOTTOM CONTROLS -->
+    <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+      <button id="toggle-rotate-btn" type="button" class="glass-panel px-3 py-1.5 rounded-full text-[11px] font-medium text-[#F8FAFC] hover:border-sky-400/50 transition flex items-center gap-2">
+        <span id="rotate-indicator" class="w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>
+        <span id="rotate-label">Auto-Rotate: ON</span>
+      </button>
+      <button id="reset-globe-btn" type="button" class="glass-panel px-3 py-1.5 rounded-full text-[11px] font-medium text-[#94A3B8] hover:text-[#F8FAFC] hover:border-sky-400/50 transition flex items-center gap-1.5">
+        <svg class="w-3.5 h-3.5 text-[#38BDF8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+        <span>Reset Globe</span>
+      </button>
+    </div>
+
+    <div id="basemap-badge" class="hidden fixed bottom-14 left-1/2 -translate-x-1/2 z-20 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[10px] font-mono">
+      Vector tiles unavailable — Interactive Natural Earth 50m Globe active
+    </div>
+  </div>
+
+  <!-- ABOUT & METHODOLOGY MODAL -->
+  <div id="about-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div class="glass-panel rounded-2xl max-w-2xl w-full max-h-[88vh] overflow-y-auto custom-scroll p-6 border border-sky-400/30 relative space-y-4 text-xs sm:text-[13px] text-[#94A3B8]">
+      <div class="flex items-start justify-between gap-4 pb-3 border-b border-sky-400/15">
+        <div>
+          <span class="font-mono text-[10px] px-2 py-0.5 rounded-full bg-sky-400/15 text-[#38BDF8] border border-sky-400/30 uppercase">Methodology &amp; Academic Authorship</span>
+          <h2 class="text-xl font-bold text-[#F8FAFC] mt-2">AMR-Globe V2 • Spatial Epidemiology &amp; IPC Platform</h2>
+        </div>
+        <button id="about-close-btn" type="button" class="w-8 h-8 rounded-lg bg-slate-900/80 hover:bg-rose-500/20 text-[#94A3B8] hover:text-rose-300 border border-slate-700 flex items-center justify-center">✕</button>
+      </div>
+      <section class="p-3 rounded-xl bg-sky-500/10 border border-sky-400/25">
+        <div class="text-[10px] font-mono uppercase text-[#38BDF8]">Academic Author &amp; Affiliation</div>
+        <div class="text-xs font-semibold text-[#F8FAFC] mt-0.5">Mohammed Adel Mohammed Rayan</div>
+        <div class="text-[11px] text-slate-300">MSc in Infection Prevention and Control (IPC) • Department of Public Health</div>
+        <div class="text-[11px] text-[#94A3B8]">Faculty of Medical Technology, University of Tripoli</div>
+      </section>
+      <p><strong class="text-[#F8FAFC]">1. Historical &amp; Multi-Class Surveillance:</strong> Supports switching between <strong>WHO BPPL 2024</strong>, <strong>WHO BPPL 2017</strong>, and <strong>ESKAPE (2008)</strong> alongside WHO FPPL Fungi, Epidemic Viruses, and Endemic Parasites.</p>
+      <p><strong class="text-[#F8FAFC]">2. Multi-Country &amp; Study Design Tracking:</strong> Parallel per-country queries to <em>Europe PMC</em> (10–1,000 papers/country) with automatic study-design classification, temporal curves, and formatted multi-sheet Excel (<code>.xlsx</code>) reporting.</p>
+      <p><strong class="text-[#F8FAFC]">3. Authoritative IPC Guidelines:</strong> Direct linkage to WHO CRE/CRAB/CRPA, WHO TB IPC, WHO FPPL, CDC HICPAC, and SHEA/IDSA Compendiums.</p>
+    </div>
+  </div>
+
+  <!-- OPTIONAL SESSION-ONLY BYOK AI MODAL -->
+  <div id="ai-settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div class="glass-panel rounded-2xl max-w-md w-full p-5 border border-sky-400/35 space-y-3 text-xs text-[#94A3B8]">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-[#F8FAFC]">Optional Live Gemini API (Session Only)</h3>
+        <button id="ai-settings-close" type="button" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="leading-relaxed">By default, the built-in <strong>Hybrid Assistant</strong> works free without any key. For live open-ended generative AI during a presentation, paste a Gemini API key here. It stays strictly in your browser's temporary <code>sessionStorage</code> and is never saved to GitHub.</p>
+      <input id="ai-byok-input" type="password" placeholder="AIza... (optional)" class="w-full px-3 py-2 rounded-xl bg-slate-950 text-[#F8FAFC] border border-slate-700 font-mono text-xs" />
+      <div class="flex items-center justify-end gap-2">
+        <button id="ai-byok-clear" type="button" class="px-3 py-1.5 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-400/35">Clear Key</button>
+        <button id="ai-byok-save" type="button" class="px-3 py-1.5 rounded-lg bg-[#38BDF8] text-slate-950 font-semibold">Save for Session</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ORDERED SCRIPTS (Works directly via file:// AND GitHub Pages!) -->
+  <script src="data.js"></script>
+  <script src="assistant.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
+```
+
+---
+
