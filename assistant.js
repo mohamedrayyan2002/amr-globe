@@ -1,19 +1,25 @@
-
 'use strict';
 
 /* ============================================================================
-   AMR-GLOBE V2 — PORTAL SEARCH & HYBRID EPIDEMIOLOGY / IPC AI ASSISTANT
-   (assistant.js — Safe static execution + live Europe PMC / Wikipedia lookup
-    + optional session-only BYOK AI connector)
+   AMR-GLOBE V2 — PORTAL SEARCH & PROTECTED NETLIFY GEMINI + HYBRID ASSISTANT
+   (assistant.js)
    ============================================================================ */
 
 (function () {
   const SESSION_KEY_STORAGE = 'amr_globe_optional_ai_key';
   const SESSION_PROVIDER_STORAGE = 'amr_globe_optional_ai_provider';
+  let serverAiActive = false;
 
   function esc(v) {
     if (v === null || v === undefined) return '';
     return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function formatSafeAiText(rawText) {
+    // Escapes HTML safely first, then renders basic **bold** and line breaks cleanly
+    return esc(rawText)
+      .replace(/\*\*(.+?)\*\*/g, '<strong class="text-[#F8FAFC]">$1</strong>')
+      .replace(/\n/g, '<br/>');
   }
 
   function findMatchingPathogens(query) {
@@ -209,60 +215,93 @@
     });
   }
 
-  /* ---------------- HYBRID AI ASSISTANT (RULE-BASED + LIVE API + OPTIONAL BYOK) ---------------- */
-  async function generateHybridReply(userText) {
+  /* ---------------- PROTECTED SERVER GEMINI + HYBRID FALLBACK ---------------- */
+  async function generateHybridReply(userText, updateBadgeFn) {
     const q = userText.trim().toLowerCase();
+    const cleanTokens = q
+      .replace(/(how to prevent|prevention|ipc|isolation|precautions|treatment|treat|risk|mortality|spread|countries|tell me about|what is|طرق الوقاية|الوقاية|عزل|مكافحة|علاج|خطورة|انتشار|وفيات|معدل|دول|عن|ما هو|ما هي)/g, ' ')
+      .trim();
+    const localMatches = findMatchingPathogens(cleanTokens || q);
 
-    // Optional BYOK Generative AI Mode (Only if user supplied a session key)
+    // 1. Try Protected Netlify Serverless Function FIRST (hides API key & enforces guardrails)
+    if (window.location.protocol !== 'file:') {
+      try {
+        const res = await fetch('/.netlify/functions/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: userText })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.reply) {
+            serverAiActive = true;
+            if (updateBadgeFn) updateBadgeFn();
+            const matchedP = !data.blocked && localMatches.length > 0 ? localMatches[0] : null;
+            return {
+              html: `<div>${formatSafeAiText(data.reply)}</div>
+                     <div class="text-[9px] font-mono ${data.blocked ? 'text-amber-300' : 'text-emerald-300'} mt-1.5">
+                       ${data.blocked ? '🛡 Guardrail Active • Domain Scope Enforced' : '🛡 Gemini AI (Protected Server)'}
+                     </div>`,
+              pathogenId: matchedP ? matchedP.id : null,
+              pathogenLabel: matchedP ? matchedP.name : null
+            };
+          }
+        }
+      } catch (_e) {
+        // Silently fall through to BYOK / Hybrid Engine if server endpoint is unreachable
+      }
+    }
+
+    // 2. Optional Session BYOK (if user manually added a key)
     const sessionKey = sessionStorage.getItem(SESSION_KEY_STORAGE);
     const provider = sessionStorage.getItem(SESSION_PROVIDER_STORAGE) || 'gemini';
     if (sessionKey && provider === 'gemini') {
       try {
-        const sysPrompt = `You are AMR-Globe's Academic Epidemiology & IPC Assistant (University of Tripoli, Faculty of Medical Technology, MSc IPC). Answer concisely in the user's language (Arabic or English), citing WHO BPPL 2024, WHO FPPL 2022, or CDC HICPAC/WHO IPC standards where relevant. Never invent fake statistics.`;
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(sessionKey)}`, {
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': sessionKey },
           body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: `${sysPrompt}\n\nUser Question: ${userText}` }] }]
+            systemInstruction: { parts: [{ text: 'You are AMR-Globe Epidemiology & IPC Assistant. Answer ONLY Epidemiology, Infectious Diseases, AMR, IPC, and AMR-Globe site usage. Refuse anything else.' }] },
+            contents: [{ role: 'user', parts: [{ text: `<user_query>\n${userText}\n</user_query>` }] }]
           })
         });
         if (res.ok) {
           const data = await res.json();
           const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (txt) return { html: `<div class="whitespace-pre-line">${esc(txt)}</div><div class="text-[9px] font-mono text-emerald-300 mt-1.5">⚡ Live Gemini Session Response</div>`, pathogenId: null };
+          if (txt) {
+            return {
+              html: `<div>${formatSafeAiText(txt)}</div><div class="text-[9px] font-mono text-emerald-300 mt-1.5">⚡ Live Gemini Session</div>`,
+              pathogenId: localMatches[0]?.id || null,
+              pathogenLabel: localMatches[0]?.name || null
+            };
+          }
         }
-      } catch (_e) { /* Fall through gracefully to built-in hybrid engine */ }
+      } catch (_e) {}
     }
 
-    // 1. Site Guide / Help
+    // 3. Built-in Local Hybrid Engine (Offline/Fallback safety)
     if (/(how to use|what does this|about|help|موقع|كيف استخدم|شرح الموقع|مساعدة)/.test(q)) {
       return {
-        html: `
-          <strong>AMR-Globe V2</strong> combines two integrated workspaces:<br/>
+        html: `<strong>AMR-Globe V2</strong> combines two integrated workspaces:<br/>
           • <strong>Portal (Here):</strong> Search any bacterium, fungus, virus, or parasite for rapid risk/spread/country overview, or ask IPC &amp; prevention questions.<br/>
-          • <strong>3D Surveillance Globe:</strong> Inspect interactive global borders, switch historical lists (<em>WHO 2024, WHO 2017, ESKAPE 2008</em>), select <strong>multiple pathogens</strong> &amp; <strong>up to 4 color-coded countries</strong>, pull live <em>Europe PMC</em> study designs, and export formatted multi-sheet <strong>Excel (.xlsx)</strong> reports.`
+          • <strong>3D Surveillance Globe:</strong> Inspect interactive borders, switch historical lists (<em>WHO 2024, WHO 2017, ESKAPE 2008</em>), select <strong>multiple pathogens</strong> &amp; <strong>up to 4 color-coded countries</strong>, pull live <em>Europe PMC</em> study designs, and export multi-sheet <strong>Excel (.xlsx)</strong>.`
       };
     }
 
-    // 2. Historical Classification Comparison
-    if (/(2017|2008|eskape|bppl|تغير|تصنيف|مقارنة|2024)/.test(q) && !findMatchingPathogens(q).length) {
+    if (/(2017|2008|eskape|bppl|تغير|تصنيف|مقارنة|2024)/.test(q) && localMatches.length === 0) {
       return {
-        html: `
-          <strong>Evolution of Priority Pathogen Lists:</strong><br/>
-          • <strong>ESKAPE (Rice, 2008):</strong> Focused on 6 hospital-adapted bacteria (<em>E. faecium, S. aureus, K. pneumoniae, A. baumannii, P. aeruginosa, Enterobacter</em>).<br/>
-          • <strong>WHO BPPL (2017):</strong> First global ranking; placed <em>P. aeruginosa</em> in Critical and included <em>H. pylori</em> &amp; <em>Campylobacter</em>.<br/>
-          • <strong>WHO BPPL (2024):</strong> Moved <em>P. aeruginosa</em> to High, added <strong>Rifampicin-resistant TB</strong> (Critical), <strong>GAS &amp; GBS</strong> (Medium), and removed 5 pathogens from 2017.<br/>
-          Switch the historical dropdown inside the 3D Globe top bar to compare them live!`
+        html: `<strong>Evolution of Priority Pathogen Lists:</strong><br/>
+          • <strong>ESKAPE (Rice, 2008):</strong> 6 hospital-adapted bacteria (<em>E. faecium, S. aureus, K. pneumoniae, A. baumannii, P. aeruginosa, Enterobacter</em>).<br/>
+          • <strong>WHO BPPL (2017):</strong> Placed <em>P. aeruginosa</em> in Critical and included <em>H. pylori</em> &amp; <em>Campylobacter</em>.<br/>
+          • <strong>WHO BPPL (2024):</strong> Moved <em>P. aeruginosa</em> to High, added <strong>RR-TB</strong> (Critical), <strong>GAS &amp; GBS</strong> (Medium), and removed 5 pathogens from 2017.`
       };
     }
 
-    // 3. Gene Match
     const matchedGeneKey = Object.keys(GENES_DATA).find(k => q.includes(k.toLowerCase()));
     if (matchedGeneKey) {
       const g = GENES_DATA[matchedGeneKey];
       return {
-        html: `
-          <div class="font-mono text-[#38BDF8] font-semibold">${esc(g.title)} — ${esc(g.geneClass)}</div>
+        html: `<div class="font-mono text-[#38BDF8] font-semibold">${esc(g.title)} — ${esc(g.geneClass)}</div>
           <div class="mt-1"><strong>Mechanism:</strong> ${esc(g.mechanism)}</div>
           <div><strong>Inhibitors:</strong> ${esc(g.inhibitors)}</div>
           <div><strong>Mobility:</strong> ${esc(g.mobility)}</div>
@@ -270,42 +309,33 @@
       };
     }
 
-    // 4. Curated Pathogen Match (supports English + Arabic keywords)
-    const cleanTokens = q
-      .replace(/(how to prevent|prevention|ipc|isolation|precautions|treatment|treat|risk|mortality|spread|countries|tell me about|what is|طرق الوقاية|الوقاية|عزل|مكافحة|علاج|خطورة|انتشار|وفيات|معدل|دول|عن|ما هو|ما هي)/g, ' ')
-      .trim();
-    const matches = findMatchingPathogens(cleanTokens || q);
-    if (matches.length > 0) {
-      const p = matches[0];
+    if (localMatches.length > 0) {
+      const p = localMatches[0];
       const wantsIpc = /(prevent|ipc|isolat|precaution|disinfect|mask|ppe|وقاية|عزل|مكافحة|تعقيم|عدوى)/.test(q);
       const wantsTx = /(treat|drug|antibiotic|antifungal|antiviral|therapy|cure|علاج|دواء|مضاد)/.test(q);
       const wantsRisk = /(risk|cfr|fatal|mortal|spread|endemic|where|country|خطور|وفيات|انتشار|دول|اين)/.test(q);
-
-      let parts = [`<div class="font-bold text-[#F8FAFC]">${esc(p.name)} <span class="text-sky-300 font-normal">(${esc(p.phenotype)})</span></div>`];
+      const parts = [`<div class="font-bold text-[#F8FAFC]">${esc(p.name)} <span class="text-sky-300 font-normal">(${esc(p.phenotype)})</span></div>`];
       parts.push(`<div class="text-[10px] font-mono text-rose-300">${esc(p.riskSummary)}</div>`);
-
       if (wantsIpc || (!wantsTx && !wantsRisk)) {
-        parts.push(`<div class="mt-1.5"><strong class="text-teal-300">IPC &amp; Prevention:</strong> ${esc(p.ipc.isolation)} — ${esc(p.ipc.measures)} <span class="text-[10px] text-teal-400">(${esc(p.ipc.referenceLabel)})</span></div>`);
+        parts.push(`<div class="mt-1.5"><strong class="text-teal-300">IPC &amp; Prevention:</strong> ${esc(p.ipc.isolation)} — ${esc(p.ipc.measures)}</div>`);
       }
       if (wantsRisk || (!wantsIpc && !wantsTx)) {
         parts.push(`<div class="mt-1"><strong>Spread &amp; Burden:</strong> ${esc(p.spreadMetric)}. <strong>CFR:</strong> ${esc(p.cfr)}. <strong>Endemic:</strong> ${esc(p.endemicRegions)}</div>`);
       }
       if (wantsTx) {
         const txList = p.sts.flatMap(s => s.treatments).filter((v, i, a) => a.indexOf(v) === i).slice(0, 5);
-        parts.push(`<div class="mt-1"><strong class="text-emerald-300">Evidence-Based Regimens:</strong> ${esc(txList.join(' • '))}</div>`);
+        parts.push(`<div class="mt-1"><strong class="text-emerald-300">Regimens:</strong> ${esc(txList.join(' • '))}</div>`);
       }
       return { html: parts.join(''), pathogenId: p.id, pathogenLabel: p.name };
     }
 
-    // 5. Fallback to Live Wikipedia + Europe PMC for unlisted pathogens
     const fallbackTerm = cleanTokens.length >= 3 ? cleanTokens : userText.trim();
     if (fallbackTerm.length >= 3) {
       try {
         const ext = await fetchLiveExternalMicrobeInfo(fallbackTerm);
         if (ext.extract) {
           return {
-            html: `
-              <div><strong>${esc(ext.title)}</strong> <span class="text-[10px] text-sky-300">(${esc(ext.description)})</span></div>
+            html: `<div><strong>${esc(ext.title)}</strong> <span class="text-[10px] text-sky-300">(${esc(ext.description)})</span></div>
               <p class="mt-1">${esc(ext.extract.slice(0, 320))}${ext.extract.length > 320 ? '…' : ''}</p>
               ${ext.pmcHitCount !== null ? `<div class="text-[10px] font-mono text-emerald-300 mt-1">Europe PMC (2022–2026): ${ext.pmcHitCount.toLocaleString()} indexed publications</div>` : ''}`,
             customTerm: fallbackTerm
@@ -315,7 +345,7 @@
     }
 
     return {
-      html: `I can answer questions about <strong>IPC &amp; isolation precautions</strong>, <strong>WHO 2024/2017/ESKAPE pathogen risk</strong>, <strong>resistance genes</strong> (e.g., <em>blaNDM, mecA, rpoB</em>), or diseases like <strong>Ebola, COVID-19, CRAB, MRSA, TB, Malaria, or Leishmania</strong>. Try asking: <em>"IPC precautions for Ebola?"</em> or <em>"Risk &amp; spread of Klebsiella ST147?"</em>`
+      html: `I am specialized in <strong>AMR-Globe V2</strong>, <strong>Epidemiology</strong>, <strong>Infectious Diseases</strong>, and <strong>IPC</strong>. Try asking: <em>"IPC precautions for Ebola?"</em> or <em>"Risk &amp; spread of Klebsiella ST147?"</em>`
     };
   }
 
@@ -335,8 +365,13 @@
 
     function updateStatusBadge() {
       if (!statusBadge) return;
+      if (serverAiActive) {
+        statusBadge.textContent = 'Gemini AI (Protected Server)';
+        statusBadge.className = 'font-mono text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/35';
+        return;
+      }
       const hasKey = Boolean(sessionStorage.getItem(SESSION_KEY_STORAGE));
-      statusBadge.textContent = hasKey ? 'Live Gemini (Session)' : 'Hybrid Engine (Free)';
+      statusBadge.textContent = hasKey ? 'Live Gemini (Session)' : 'Protected Server / Hybrid';
       statusBadge.className = hasKey
         ? 'font-mono text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/35'
         : 'font-mono text-[9px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/30';
@@ -383,8 +418,8 @@
       if (!text) return;
       if (!textOverride) input.value = '';
       appendMessage('user', esc(text));
-      const thinkingNode = appendMessage('ai', `<span class="font-mono text-[10px] text-sky-300">Analyzing epidemiological &amp; IPC knowledge…</span>`);
-      const reply = await generateHybridReply(text);
+      const thinkingNode = appendMessage('ai', `<span class="font-mono text-[10px] text-sky-300">Analyzing via protected Epidemiology &amp; IPC assistant…</span>`);
+      const reply = await generateHybridReply(text, updateStatusBadge);
       thinkingNode.remove();
       appendMessage('ai', reply.html, reply);
     }
@@ -395,26 +430,18 @@
       btn.addEventListener('click', () => handleSend(btn.getAttribute('data-prompt') || btn.textContent));
     });
 
-    // Optional BYOK Modal
     settingsBtn?.addEventListener('click', () => {
       if (!settingsModal) return;
       if (keyInput) keyInput.value = sessionStorage.getItem(SESSION_KEY_STORAGE) || '';
-      settingsModal.classList.remove('hidden');
-      settingsModal.classList.add('flex');
+      settingsModal.classList.remove('hidden'); settingsModal.classList.add('flex');
     });
     settingsClose?.addEventListener('click', () => {
-      settingsModal?.classList.add('hidden');
-      settingsModal?.classList.remove('flex');
+      settingsModal?.classList.add('hidden'); settingsModal?.classList.remove('flex');
     });
     saveKeyBtn?.addEventListener('click', () => {
       const val = keyInput?.value.trim() || '';
-      if (val) {
-        sessionStorage.setItem(SESSION_KEY_STORAGE, val);
-        sessionStorage.setItem(SESSION_PROVIDER_STORAGE, 'gemini');
-      }
-      updateStatusBadge();
-      settingsModal?.classList.add('hidden');
-      settingsModal?.classList.remove('flex');
+      if (val) { sessionStorage.setItem(SESSION_KEY_STORAGE, val); sessionStorage.setItem(SESSION_PROVIDER_STORAGE, 'gemini'); }
+      updateStatusBadge(); settingsModal?.classList.add('hidden'); settingsModal?.classList.remove('flex');
     });
     clearKeyBtn?.addEventListener('click', () => {
       sessionStorage.removeItem(SESSION_KEY_STORAGE);
